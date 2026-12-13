@@ -1,0 +1,18 @@
+# compiled files
+*.exe
+*.o
+*.obj
+*.depend
+*.layout
+bin/
+obj/
+# the programs on Linux
+test_generator
+test_validator
+checker_tgen
+test_manager
+
+# written while running
+in.txt
+out.txt
+last_seed.txt
