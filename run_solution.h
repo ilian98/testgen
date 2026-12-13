@@ -15,50 +15,49 @@
 #else
 #include<cerrno>
 #include<fcntl.h>
-#include<signal.h>
 #include<unistd.h>
-#include<sys/types.h>
 #include<sys/resource.h>
 #include<sys/wait.h>
 #endif
+using namespace std;
 struct run_result {
     bool started;       // false - it couldn't start (status says why)
     bool ok;            // it exited successfully
-    std::string status; // its exit code or the signal that killed it
+    string status; // its exit code or the signal that killed it
     double cpu, wall;   // seconds; cpu<0 - unknown
 };
 // ..\solutions\name.exe on Windows, ../solutions/name on Linux
-inline std::string solution_path (const std::string& solution) {
+inline string solution_path (const string& solution) {
 #ifdef _WIN32
-    std::string path="..\\solutions\\"+solution;
-    if (solution.find('.')==std::string::npos) path+=".exe";
+    string path="..\\solutions\\"+solution;
+    if (solution.find('.')==string::npos) path+=".exe";
     return path;
 #else
     return "../solutions/"+solution;
 #endif
 }
 // a program in the testgen folder: name.exe on Windows, ./name on Linux
-inline std::string program_path (std::string name) {
+inline string program_path (string name) {
 #ifdef _WIN32
-    if (name.find('.')==std::string::npos) name+=".exe";
+    if (name.find('.')==string::npos) name+=".exe";
     return name;
 #else
     if ((name.size()>4)&&(name.compare(name.size()-4,4,".exe")==0)) name.erase(name.size()-4);
     return "./"+name;
 #endif
 }
-inline std::string run_time_text (const run_result& res) {
+inline string run_time_text (const run_result& res) {
     char buf[100];
     if (res.cpu>=0) snprintf(buf,sizeof(buf),"%.3f s CPU, %.3f s in total",res.cpu,res.wall);
     else snprintf(buf,sizeof(buf),"%.3f s in total",res.wall);
     return buf;
 }
 // runs exe with args, stdin from the file in and stdout to the file out
-inline run_result run_program (const std::string& exe, const std::vector <std::string>& args, const std::string& in, const std::string& out) {
+inline run_result run_program (const string& exe, const vector <string>& args, const string& in, const string& out) {
     run_result res={false, false, "", -1, 0};
-    auto beg=std::chrono::steady_clock::now();
+    auto beg=chrono::steady_clock::now();
     auto elapsed = [&beg] () {
-        return std::chrono::duration <double>(std::chrono::steady_clock::now()-beg).count();
+        return chrono::duration <double>(chrono::steady_clock::now()-beg).count();
     };
 #ifdef _WIN32
     SECURITY_ATTRIBUTES sa={sizeof(sa), NULL, TRUE};
@@ -81,18 +80,18 @@ inline run_result run_program (const std::string& exe, const std::vector <std::s
     si.hStdOutput=fout;
     si.hStdError=GetStdHandle(STD_ERROR_HANDLE);
     PROCESS_INFORMATION pi;
-    std::string line="\""+exe+"\"";
+    string line="\""+exe+"\"";
     for (auto& a : args) {
         line+=" "+a;
     }
-    std::vector <char> buf(line.begin(),line.end());
+    vector <char> buf(line.begin(),line.end());
     buf.push_back(0);
     BOOL started=CreateProcessA(NULL,buf.data(),NULL,NULL,TRUE,0,NULL,NULL,&si,&pi);
     DWORD error=GetLastError();
     CloseHandle(fin);
     CloseHandle(fout);
     if (started==FALSE) {
-        res.status="could not run "+exe+" (error "+std::to_string(error)+")";
+        res.status="could not run "+exe+" (error "+to_string(error)+")";
         return res;
     }
     WaitForSingleObject(pi.hProcess,INFINITE);
@@ -120,7 +119,7 @@ inline run_result run_program (const std::string& exe, const std::vector <std::s
         return res;
     }
     fcntl(fds[1],F_SETFD,FD_CLOEXEC);
-    std::vector <char*> argv={(char*)exe.c_str()};
+    vector <char*> argv={(char*)exe.c_str()};
     for (auto& a : args) {
         argv.push_back((char*)a.c_str());
     }
@@ -166,31 +165,31 @@ inline run_result run_program (const std::string& exe, const std::vector <std::s
     res.wall=elapsed();
     if (got>0) {
         const char* what[]={"", "could not open ", "could not create ", "could not run "};
-        res.status=std::string(what[info[0]])+(info[0]==1?in:(info[0]==2?out:exe))+": "+strerror(info[1]);
+        res.status=string(what[info[0]])+(info[0]==1?in:(info[0]==2?out:exe))+": "+strerror(info[1]);
         return res;
     }
     res.started=true;
     res.cpu=usage.ru_utime.tv_sec+usage.ru_utime.tv_usec/1e6+usage.ru_stime.tv_sec+usage.ru_stime.tv_usec/1e6;
     if (WIFEXITED(status)) {
         res.ok=(WEXITSTATUS(status)==0);
-        res.status="exit code "+std::to_string(WEXITSTATUS(status));
+        res.status="exit code "+to_string(WEXITSTATUS(status));
     }
     else if (WIFSIGNALED(status)) {
-        res.status="killed by signal "+std::to_string(WTERMSIG(status))+" ("+strsignal(WTERMSIG(status))+")";
+        res.status="killed by signal "+to_string(WTERMSIG(status))+" ("+strsignal(WTERMSIG(status))+")";
     }
     else res.status="stopped";
 #endif
     return res;
 }
 // runs the solution with the argument times.txt; with a prefix the command goes through the shell
-inline run_result run_solution (const std::string& solution, const std::string& in, const std::string& out, const std::string& prefix="") {
-    std::string exe=solution_path(solution);
+inline run_result run_solution (const string& solution, const string& in, const string& out, const string& prefix="") {
+    string exe=solution_path(solution);
     if (prefix.empty()==true) return run_program(exe,{"times.txt"},in,out);
     run_result res={false, false, "", -1, 0};
-    auto beg=std::chrono::steady_clock::now();
-    std::string line=prefix+"\""+exe+"\" times.txt <\""+in+"\" >\""+out+"\"";
+    auto beg=chrono::steady_clock::now();
+    string line=prefix+"\""+exe+"\" times.txt <\""+in+"\" >\""+out+"\"";
     int code=system(line.c_str());
-    res.wall=std::chrono::duration <double>(std::chrono::steady_clock::now()-beg).count();
+    res.wall=chrono::duration <double>(chrono::steady_clock::now()-beg).count();
     if (code==-1) {
         res.status="could not start the shell";
         return res;
@@ -200,7 +199,7 @@ inline run_result run_solution (const std::string& solution, const std::string& 
 #endif
     res.started=true;
     res.ok=(code==0);
-    res.status="exit code "+std::to_string(code);
+    res.status="exit code "+to_string(code);
     return res;
 }
 #endif

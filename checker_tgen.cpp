@@ -6,10 +6,9 @@
    - third - name of the file to be checked or generated
    - fourth - name of the correct output file (optional - only for option 0) */
 #include<iostream>
-#include<vector>
 #include "checker_tgen.h"
-#define USE_CHECKER false
 using namespace std;
+#define USE_CHECKER false
 int main (int argc, char** argv) {
     ifstream inp,out,ans;
     vector <string> solutions={

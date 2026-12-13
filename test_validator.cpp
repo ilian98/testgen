@@ -1,14 +1,13 @@
 #include "testlib.h"
 #include<iostream>
-#include<vector>
 #ifdef _WIN32
 #include<windows.h>
 #else
 #include<unistd.h>
 #endif
+using namespace std;
 #define MAXN 1'000'000
 #define MAX 1'000'000
-using namespace std;
 // the colors of the Windows console
 #define DEFAULT_COLOR 7
 #define GREEN 10

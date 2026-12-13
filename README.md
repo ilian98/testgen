@@ -77,13 +77,15 @@ Everything in `generate_test.h`, including the task's own variables and function
 With `#define WRITE_ONLY_COMMAND true` in `test_generator.cpp`, an input file keeps only the command of the test, e.g. `test_generator 1000 0 1000000 0 orig:5 try:2`, and the test goes to `in.txt`. A grader generates it with only `generate_test.h` and `testlib.h`:
 
 ```cpp
+#include<fstream>
 #include "generate_test.h"
 int main () {
+    using namespace std;                   // inside main, so it doesn't reach the contestant's code
     int argc;
     char** argv;
-    testgen::register_test(std::cin,argc,argv); // the command from the input file
-    testgen::generate_test(argc,argv);          // the test is in the variables of testgen
-    std::ofstream fout("in.txt",std::ios::binary);
+    testgen::register_test(cin,argc,argv); // the command from the input file
+    testgen::generate_test(argc,argv);     // the test is in the variables of testgen
+    ofstream fout("in.txt",ios::binary);
     testgen::write_test(fout);
 }
 ```

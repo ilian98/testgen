@@ -54,6 +54,7 @@
 #endif
 
 namespace testgen_testlib {
+using namespace std;
 
 #ifndef _WIN32
 /* Only isatty instead of <unistd.h>, so its other names (link, read, close, ...) don't get into the programs. */
@@ -86,29 +87,29 @@ TTestlibMode testlibMode = _unknown;
 
 const long long __TESTLIB_LONGLONG_MAX = 9223372036854775807LL;
 
-TESTLIB_NORETURN void quit(TResult result, const std::string &msg);
+TESTLIB_NORETURN void quit(TResult result, const string &msg);
 
-TESTLIB_NORETURN static void __testlib_fail(const std::string &message) {
+TESTLIB_NORETURN static void __testlib_fail(const string &message) {
     quit(_fail, message);
 }
 
-static std::string __testlib_vformat(const char *fmt, va_list ap) {
+static string __testlib_vformat(const char *fmt, va_list ap) {
     va_list copy;
     va_copy(copy, ap);
-    int size = std::vsnprintf(NULL, 0, fmt, copy);
+    int size = vsnprintf(NULL, 0, fmt, copy);
     va_end(copy);
     if (size < 0)
         return fmt;
-    std::vector<char> buffer(size + 1);
-    std::vsnprintf(&buffer[0], buffer.size(), fmt, ap);
-    return std::string(&buffer[0], size);
+    vector<char> buffer(size + 1);
+    vsnprintf(&buffer[0], buffer.size(), fmt, ap);
+    return string(&buffer[0], size);
 }
 
 TESTLIB_PRINTF(1, 2)
-std::string testlib_format_(const char *fmt, ...) {
+string testlib_format_(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
-    std::string result = __testlib_vformat(fmt, ap);
+    string result = __testlib_vformat(fmt, ap);
     va_end(ap);
     return result;
 }
@@ -131,12 +132,12 @@ static inline T __testlib_crop(T _value, T _a, T _b) {
 static inline double __testlib_crop(double value, double a, double b) {
     value = __testlib_min(__testlib_max(value, a), b);
     if (value >= b)
-        value = std::nexttoward(b, a);
+        value = nexttoward(b, a);
     return value;
 }
 
 /* Prints big round numbers as powers of ten in messages. */
-static std::string toHumanReadableString(long long n) {
+static string toHumanReadableString(long long n) {
     if (n == 0)
         return "0";
     int trailingZeroCount = 0;
@@ -145,17 +146,17 @@ static std::string toHumanReadableString(long long n) {
         rest /= 10, trailingZeroCount++;
     if (trailingZeroCount >= 7) {
         if (rest == 1)
-            return "10^" + std::to_string(trailingZeroCount);
+            return "10^" + to_string(trailingZeroCount);
         else if (rest == -1)
-            return "-10^" + std::to_string(trailingZeroCount);
+            return "-10^" + to_string(trailingZeroCount);
         else
-            return std::to_string(rest) + "*10^" + std::to_string(trailingZeroCount);
+            return to_string(rest) + "*10^" + to_string(trailingZeroCount);
     }
-    return std::to_string(n);
+    return to_string(n);
 }
 
 /* Switches stdin/stdout/stderr to binary mode on Windows, so "\r" is never added or removed. */
-static void __testlib_set_binary(std::FILE *file) {
+static void __testlib_set_binary(FILE *file) {
 #ifdef _WIN32
     if (NULL != file)
         _setmode(_fileno(file), _O_BINARY);
@@ -190,7 +191,7 @@ static void __testlib_set_binary(std::FILE *file) {
  *
  * If you want to use one expression many times it is better to compile it into
  * a single pattern like "pattern p("[a-z]+")". Later you can use
- * "p.matches(std::string s)" or "p.next(random_t& rd)" to check matching or generate
+ * "p.matches(string s)" or "p.next(random_t& rd)" to check matching or generate
  * new string by pattern.
  *
  * Simpler way to read token and check it for pattern matching is "inf.readToken("[a-z]+")".
@@ -204,23 +205,23 @@ class random_t;
 class pattern {
 public:
     /* Create pattern instance by string. */
-    pattern(std::string ptrn);
+    pattern(string ptrn);
 
     /* Generate new string by pattern and given random_t. */
-    std::string next(random_t &rnd) const;
+    string next(random_t &rnd) const;
 
     /* Checks if given string match the pattern. */
-    bool matches(const std::string &str) const;
+    bool matches(const string &str) const;
 
     /* Returns source string of the pattern. */
-    std::string src() const;
+    string src() const;
 
 private:
-    bool matches(const std::string &str, size_t pos) const;
+    bool matches(const string &str, size_t pos) const;
 
-    std::string s;
-    std::vector<pattern> children;
-    std::vector<char> chars;
+    string s;
+    vector<pattern> children;
+    vector<char> chars;
     int from;
     int to;
 };
@@ -267,8 +268,8 @@ public:
     void setSeed(int argc, char *argv[]) {
         seed = 3905348978240129619LL;
         for (int i = 1; i < argc; i++) {
-            std::size_t le = std::strlen(argv[i]);
-            for (std::size_t j = 0; j < le; j++)
+            size_t le = strlen(argv[i]);
+            for (size_t j = 0; j < le; j++)
                 seed = seed * multiplier + (unsigned int) (argv[i][j]) + addend;
             seed += multiplier / addend;
         }
@@ -283,7 +284,7 @@ public:
     }
 
     /* Random string value by given pattern (see pattern documentation). */
-    std::string next(const std::string &ptrn) {
+    string next(const string &ptrn) {
         pattern p(ptrn);
         return p.next(*this);
     }
@@ -409,18 +410,18 @@ public:
         if (_size <= 0)
             __testlib_fail("random_t::any(const Container& c): c.size() must be positive");
         typename Container::const_iterator _it = _c.begin();
-        std::advance(_it, next(_size));
+        advance(_it, next(_size));
         return *_it;
     }
 
     /* Returns random element from iterator range. */
     template<typename Iter>
     typename Iter::value_type any(const Iter &_begin, const Iter &_end) {
-        int _size = static_cast<int>(std::distance(_begin, _end));
+        int _size = static_cast<int>(distance(_begin, _end));
         if (_size <= 0)
             __testlib_fail("random_t::any(const Iter& begin, const Iter& end): range must have positive length");
         Iter _it = _begin;
-        std::advance(_it, next(_size));
+        advance(_it, next(_size));
         return *_it;
     }
 
@@ -428,10 +429,10 @@ public:
 #ifdef __GNUC__
     __attribute__ ((format (printf, 2, 3)))
 #endif
-    std::string next(const char *format, ...) {
+    string next(const char *format, ...) {
         va_list ap;
         va_start(ap, format);
-        std::string ptrn = __testlib_vformat(format, ap);
+        string ptrn = __testlib_vformat(format, ap);
         va_end(ap);
         return next(ptrn);
     }
@@ -462,9 +463,9 @@ public:
             double p;
 
             if (type > 0)
-                p = std::pow(next() + 0.0, 1.0 / (type + 1));
+                p = pow(next() + 0.0, 1.0 / (type + 1));
             else
-                p = 1 - std::pow(next() + 0.0, 1.0 / (-type + 1));
+                p = 1 - pow(next() + 0.0, 1.0 / (-type + 1));
 
             return __testlib_crop((int) (double(n) * p), 0, n);
         }
@@ -489,9 +490,9 @@ public:
             double p;
 
             if (type > 0)
-                p = std::pow(next() + 0.0, 1.0 / (type + 1));
+                p = pow(next() + 0.0, 1.0 / (type + 1));
             else
-                p = 1 - std::pow(next() + 0.0, 1.0 / (-type + 1));
+                p = 1 - pow(next() + 0.0, 1.0 / (-type + 1));
 
             return __testlib_crop((long long) (double(n) * p), 0LL, n);
         }
@@ -587,9 +588,9 @@ public:
             double p;
 
             if (type > 0)
-                p = std::pow(next() + 0.0, 1.0 / (type + 1));
+                p = pow(next() + 0.0, 1.0 / (type + 1));
             else
-                p = 1 - std::pow(next() + 0.0, 1.0 / (-type + 1));
+                p = 1 - pow(next() + 0.0, 1.0 / (-type + 1));
 
             return __testlib_crop(n * p, 0.0, n);
         }
@@ -614,49 +615,49 @@ public:
         if (_size <= 0)
             __testlib_fail("random_t::wany(const Container& c, int type): c.size() must be positive");
         typename Container::const_iterator _it = _c.begin();
-        std::advance(_it, wnext(_size, _type));
+        advance(_it, wnext(_size, _type));
         return *_it;
     }
 
     /* Returns weighted random element from iterator range. */
     template<typename Iter>
     typename Iter::value_type wany(const Iter &_begin, const Iter &_end, int _type) {
-        int _size = static_cast<int>(std::distance(_begin, _end));
+        int _size = static_cast<int>(distance(_begin, _end));
         if (_size <= 0)
             __testlib_fail(
                     "random_t::any(const Iter& begin, const Iter& end, int type): range must have positive length");
         Iter _it = _begin;
-        std::advance(_it, wnext(_size, _type));
+        advance(_it, wnext(_size, _type));
         return *_it;
     }
 
     /* Returns random permutation of the given size (values are between `first` and `first`+size-1)*/
     template<typename T, typename E>
-    std::vector<E> perm(T _size, E _first) {
+    vector<E> perm(T _size, E _first) {
         if (_size < 0)
             __testlib_fail("random_t::perm(T size, E first = 0): size must non-negative");
         else if (_size == 0)
-            return std::vector<E>();
-        std::vector<E> _p(_size);
+            return vector<E>();
+        vector<E> _p(_size);
         E _current = _first;
         for (T _i = 0; _i < _size; _i++)
             _p[_i] = _current++;
         if (_size > 1)
             for (T _i = 1; _i < _size; _i++)
-                std::swap(_p[_i], _p[next(_i + 1)]);
+                swap(_p[_i], _p[next(_i + 1)]);
         return _p;
     }
 
     /* Returns random permutation of the given size (values are between 0 and size-1)*/
     template<typename T>
-    std::vector<T> perm(T _size) {
+    vector<T> perm(T _size) {
         return perm(_size, T(0));
     }
 
     /* Returns `size` unordered (unsorted) distinct numbers between `from` and `to`. */
     template<typename T>
-    std::vector<T> distinct(int _size, T _from, T _to) {
-        std::vector<T> _result;
+    vector<T> distinct(int _size, T _from, T _to) {
+        vector<T> _result;
         if (_size == 0)
             return _result;
 
@@ -675,7 +676,7 @@ public:
             _expected += double(_n) / double(_n - _i + 1);
 
         if (_expected < double(_n)) {
-            std::set<T> _vals;
+            set<T> _vals;
             while (int(_vals.size()) < _size) {
                 T _x = T(next(_from, _to));
                 if (_vals.insert(_x).second)
@@ -684,7 +685,7 @@ public:
         } else {
             if (_n > 1000000000)
                 __testlib_fail("random_t::distinct here expected to - from + 1 <= 1000000000");
-            std::vector<T> _p(perm(int(_n), _from));
+            vector<T> _p(perm(int(_n), _from));
             _result.insert(_result.end(), _p.begin(), _p.begin() + _size);
         }
 
@@ -693,11 +694,11 @@ public:
 
     /* Returns `size` unordered (unsorted) distinct numbers between `0` and `upper`-1. */
     template<typename T>
-    std::vector<T> distinct(int _size, T _upper) {
+    vector<T> distinct(int _size, T _upper) {
         if (_size < 0)
             __testlib_fail("random_t::distinct expected size >= 0");
         if (_size == 0)
-            return std::vector<T>();
+            return vector<T>();
 
         if (_upper <= 0)
             __testlib_fail("random_t::distinct expected upper > 0");
@@ -709,7 +710,7 @@ public:
 
     /* Returns random (unsorted) partition which is a representation of sum as a sum of integers not less than min_part. */
     template<typename T>
-    std::vector<T> partition(int _size, T _sum, T _min_part) {
+    vector<T> partition(int _size, T _sum, T _min_part) {
         if (_size < 0)
             __testlib_fail("random_t::partition: size < 0");
         if (_size == 0 && _sum != 0)
@@ -717,32 +718,32 @@ public:
         if (_min_part * _size > _sum)
             __testlib_fail("random_t::partition: min_part * size > sum");
         if (_size == 0 && _sum == 0)
-            return std::vector<T>();
+            return vector<T>();
 
         T _total = _sum;
         _sum -= _min_part * _size;
 
-        std::vector<T> _septums(_size);
-        std::vector<T> _d = distinct(_size - 1, T(1), T(_sum + _size - 1));
+        vector<T> _septums(_size);
+        vector<T> _d = distinct(_size - 1, T(1), T(_sum + _size - 1));
         for (int _i = 0; _i + 1 < _size; _i++)
             _septums[_i + 1] = _d[_i];
-        std::sort(_septums.begin(), _septums.end());
+        sort(_septums.begin(), _septums.end());
 
-        std::vector<T> _result(_size);
+        vector<T> _result(_size);
         for (int _i = 0; _i + 1 < _size; _i++)
             _result[_i] = _septums[_i + 1] - _septums[_i] - 1;
         _result[_size - 1] = _sum + _size - 1 - _septums.back();
 
-        for (std::size_t _i = 0; _i < _result.size(); _i++)
+        for (size_t _i = 0; _i < _result.size(); _i++)
             _result[_i] += _min_part;
 
         T _result_sum = 0;
-        for (std::size_t _i = 0; _i < _result.size(); _i++)
+        for (size_t _i = 0; _i < _result.size(); _i++)
             _result_sum += _result[_i];
         if (_result_sum != _total)
             __testlib_fail("random_t::partition: partition sum is expected to be the given sum");
 
-        if (*std::min_element(_result.begin(), _result.end()) < _min_part)
+        if (*min_element(_result.begin(), _result.end()) < _min_part)
             __testlib_fail("random_t::partition: partition min is expected to be no less than the given min_part");
 
         if (int(_result.size()) != _size || _result.size() != (size_t) _size)
@@ -753,7 +754,7 @@ public:
 
     /* Returns random (unsorted) partition which is a representation of sum as a sum of positive integers. */
     template<typename T>
-    std::vector<T> partition(int _size, T _sum) {
+    vector<T> partition(int _size, T _sum) {
         return partition(_size, _sum, T(1));
     }
 };
@@ -765,18 +766,18 @@ const unsigned long long random_t::mask = (1LL << 48) - 1;
 int random_t::version = -1;
 
 /* Pattern implementation */
-bool pattern::matches(const std::string &str) const {
+bool pattern::matches(const string &str) const {
     return matches(str, 0);
 }
 
-static bool __pattern_isSlash(const std::string &s, size_t pos) {
+static bool __pattern_isSlash(const string &s, size_t pos) {
     return s[pos] == '\\';
 }
 
 #ifdef __GNUC__
 __attribute__((pure))
 #endif
-static bool __pattern_isCommandChar(const std::string &s, size_t pos, char value) {
+static bool __pattern_isCommandChar(const string &s, size_t pos, char value) {
     if (pos >= s.length())
         return false;
 
@@ -789,7 +790,7 @@ static bool __pattern_isCommandChar(const std::string &s, size_t pos, char value
     return slashes % 2 == 0 && s[pos] == value;
 }
 
-static char __pattern_getChar(const std::string &s, size_t &pos) {
+static char __pattern_getChar(const string &s, size_t &pos) {
     if (__pattern_isSlash(s, pos))
         pos += 2;
     else
@@ -801,12 +802,12 @@ static char __pattern_getChar(const std::string &s, size_t &pos) {
 #ifdef __GNUC__
 __attribute__((pure))
 #endif
-static int __pattern_greedyMatch(const std::string &s, size_t pos, const std::vector<char> chars) {
+static int __pattern_greedyMatch(const string &s, size_t pos, const vector<char> chars) {
     int result = 0;
 
     while (pos < s.length()) {
         char c = s[pos++];
-        if (!std::binary_search(chars.begin(), chars.end(), c))
+        if (!binary_search(chars.begin(), chars.end(), c))
             break;
         else
             result++;
@@ -815,12 +816,12 @@ static int __pattern_greedyMatch(const std::string &s, size_t pos, const std::ve
     return result;
 }
 
-std::string pattern::src() const {
+string pattern::src() const {
     return s;
 }
 
-bool pattern::matches(const std::string &str, size_t pos) const {
-    std::string result;
+bool pattern::matches(const string &str, size_t pos) const {
+    string result;
 
     if (to > 0) {
         int size = __pattern_greedyMatch(str, pos, chars);
@@ -840,8 +841,8 @@ bool pattern::matches(const std::string &str, size_t pos) const {
         return pos == str.length();
 }
 
-std::string pattern::next(random_t &rnd) const {
-    std::string result;
+string pattern::next(random_t &rnd) const {
+    string result;
     result.reserve(20);
 
     if (to == INT_MAX)
@@ -861,15 +862,15 @@ std::string pattern::next(random_t &rnd) const {
     return result;
 }
 
-static void __pattern_scanCounts(const std::string &s, size_t &pos, int &from, int &to) {
+static void __pattern_scanCounts(const string &s, size_t &pos, int &from, int &to) {
     if (pos >= s.length()) {
         from = to = 1;
         return;
     }
 
     if (__pattern_isCommandChar(s, pos, '{')) {
-        std::vector<std::string> parts;
-        std::string part;
+        vector<string> parts;
+        string part;
 
         pos++;
 
@@ -891,7 +892,7 @@ static void __pattern_scanCounts(const std::string &s, size_t &pos, int &from, i
         if (parts.size() < 1 || parts.size() > 2)
             __testlib_fail("pattern: Illegal pattern (or part) \"" + s + "\"");
 
-        std::vector<int> numbers;
+        vector<int> numbers;
 
         for (size_t i = 0; i < parts.size(); i++) {
             if (parts[i].length() == 0)
@@ -900,7 +901,7 @@ static void __pattern_scanCounts(const std::string &s, size_t &pos, int &from, i
 #ifdef _MSC_VER
             if (sscanf_s(parts[i].c_str(), "%d", &number) != 1)
 #else
-            if (std::sscanf(parts[i].c_str(), "%d", &number) != 1)
+            if (sscanf(parts[i].c_str(), "%d", &number) != 1)
 #endif
                 __testlib_fail("pattern: Illegal pattern (or part) \"" + s + "\"");
             numbers.push_back(number);
@@ -933,11 +934,11 @@ static void __pattern_scanCounts(const std::string &s, size_t &pos, int &from, i
     }
 }
 
-static std::vector<char> __pattern_scanCharSet(const std::string &s, size_t &pos) {
+static vector<char> __pattern_scanCharSet(const string &s, size_t &pos) {
     if (pos >= s.length())
         __testlib_fail("pattern: Illegal pattern (or part) \"" + s + "\"");
 
-    std::vector<char> result;
+    vector<char> result;
 
     if (__pattern_isCommandChar(s, pos, '[')) {
         pos++;
@@ -982,25 +983,25 @@ static std::vector<char> __pattern_scanCharSet(const std::string &s, size_t &pos
         pos++;
 
         if (negative) {
-            std::sort(result.begin(), result.end());
-            std::vector<char> actuals;
+            sort(result.begin(), result.end());
+            vector<char> actuals;
             for (int code = 0; code < 255; code++) {
                 char c = char(code);
-                if (!std::binary_search(result.begin(), result.end(), c))
+                if (!binary_search(result.begin(), result.end(), c))
                     actuals.push_back(c);
             }
             result = actuals;
         }
 
-        std::sort(result.begin(), result.end());
+        sort(result.begin(), result.end());
     } else
         result.push_back(__pattern_getChar(s, pos));
 
     return result;
 }
 
-pattern::pattern(std::string ptrn) : s(ptrn), from(0), to(0) {
-    std::string t;
+pattern::pattern(string ptrn) : s(ptrn), from(0), to(0) {
+    string t;
     for (size_t i = 0; i < ptrn.length(); i++)
         if (!__pattern_isCommandChar(ptrn, i, ' '))
             t += ptrn[i];
@@ -1008,7 +1009,7 @@ pattern::pattern(std::string ptrn) : s(ptrn), from(0), to(0) {
 
     int opened = 0;
     int firstClose = -1;
-    std::vector<int> seps;
+    vector<int> seps;
 
     for (size_t i = 0; i < ptrn.length(); i++) {
         if (__pattern_isCommandChar(ptrn, i, '(')) {
@@ -1070,7 +1071,7 @@ template<typename _RandomAccessIter>
 void shuffle(_RandomAccessIter __first, _RandomAccessIter __last) {
     if (__first == __last) return;
     for (_RandomAccessIter __i = __first + 1; __i != __last; ++__i)
-        std::iter_swap(__i, __first + rnd.next(int(__i - __first) + 1));
+        iter_swap(__i, __first + rnd.next(int(__i - __first) + 1));
 }
 
 template<typename C>
@@ -1083,7 +1084,7 @@ inline bool isBlanks(C _c) {
     return (_c == LF || _c == CR || _c == SPACE || _c == TAB);
 }
 
-inline std::string trim(const std::string &s) {
+inline string trim(const string &s) {
     if (s.empty())
         return s;
 
@@ -1102,8 +1103,8 @@ inline std::string trim(const std::string &s) {
     return s.substr(left, right - left + 1);
 }
 
-static std::string __testlib_part(const std::string &s) {
-    std::string t;
+static string __testlib_part(const string &s) {
+    string t;
     for (size_t i = 0; i < s.length(); i++)
         if (s[i] != '\0')
             t += s[i];
@@ -1117,10 +1118,10 @@ static std::string __testlib_part(const std::string &s) {
 
 class FileInputStreamReader {
 private:
-    std::FILE *file;
-    std::string name;
+    FILE *file;
+    string name;
     int line;
-    std::vector<int> undoChars;
+    vector<int> undoChars;
 
     inline int postprocessGetc(int getcResult) {
         if (getcResult != EOF)
@@ -1152,7 +1153,7 @@ private:
     }
 
 public:
-    FileInputStreamReader(std::FILE *f, const std::string &fileName)
+    FileInputStreamReader(FILE *f, const string &fileName)
             : file(f), name(fileName), line(1) {
     }
 
@@ -1222,15 +1223,15 @@ struct InStream {
     FileInputStreamReader *reader;
     int lastLine;
 
-    std::string name;
+    string name;
     TMode mode;
     bool strict;
 
-    std::string _tmpReadToken;
+    string _tmpReadToken;
     size_t maxTokenLength;
     size_t maxMessageLength;
 
-    void init(std::FILE *f, const std::string &fileName, TMode type) {
+    void init(FILE *f, const string &fileName, TMode type) {
         close();
         name = fileName;
         mode = type;
@@ -1270,10 +1271,10 @@ struct InStream {
         char found = readChar();
         if (c != found) {
             if (!isEoln(found))
-                quit(_pe, ("Unexpected character '" + std::string(1, found) + "', but '" + std::string(1, c) +
+                quit(_pe, ("Unexpected character '" + string(1, found) + "', but '" + string(1, c) +
                            "' expected").c_str());
             else
-                quit(_pe, ("Unexpected character " + ("#" + std::to_string(int(found))) + ", but '" + std::string(1, c) +
+                quit(_pe, ("Unexpected character " + ("#" + to_string(int(found))) + ", but '" + string(1, c) +
                            "' expected").c_str());
         }
         return found;
@@ -1343,7 +1344,7 @@ struct InStream {
     }
 
     /* Reads new token. Ignores white-spaces into the non-strict mode (validators are strict). */
-    void readWordTo(std::string &result) {
+    void readWordTo(string &result) {
         if (!strict)
             skipBlanks();
 
@@ -1397,8 +1398,8 @@ struct InStream {
 
         long long int result = 0;
         try {
-            result = std::stoll(buffer);
-        } catch (const std::exception&) {
+            result = stoll(buffer);
+        } catch (const exception&) {
             quit(_pe, ("Expected integer, but \"" + __testlib_part(buffer) + "\" found").c_str());
         } catch (...) {
             quit(_pe, ("Expected integer, but \"" + __testlib_part(buffer) + "\" found").c_str());
@@ -1410,7 +1411,7 @@ struct InStream {
         return result;
     }
 
-    long long stringToLongLong(const std::string &buffer) {
+    long long stringToLongLong(const string &buffer) {
         for (size_t i = 0; i < buffer.length(); i++)
             if (buffer[i] == '\0')
                 quit(_pe, ("Expected integer, but \"" + __testlib_part(buffer) + "\" found (it contains \\0)").c_str());
@@ -1432,15 +1433,15 @@ struct InStream {
     }
 
     /* As "readInt()" but ensures that the value is in the range [minv, maxv]. */
-    int readInt(int minv, int maxv, const std::string &variableName = "") {
+    int readInt(int minv, int maxv, const string &variableName = "") {
         int result = readInt();
 
         if (result < minv || result > maxv) {
             if (variableName.empty())
-                quit(_wa, ("Integer " + std::to_string(result) + " violates the range [" + toHumanReadableString(minv) + ", " +
+                quit(_wa, ("Integer " + to_string(result) + " violates the range [" + toHumanReadableString(minv) + ", " +
                            toHumanReadableString(maxv) + "]").c_str());
             else
-                quit(_wa, ("Integer parameter [name=" + std::string(variableName) + "] equals to " + std::to_string(result) +
+                quit(_wa, ("Integer parameter [name=" + string(variableName) + "] equals to " + to_string(result) +
                            ", violates the range [" + toHumanReadableString(minv) + ", " + toHumanReadableString(maxv) + "]").c_str());
         }
 
@@ -1506,20 +1507,20 @@ static void __testlib_textColor(int color) {
     if (isatty(2)) {
         switch (color) {
             case __testlib_LightRed:
-                std::fprintf(stderr, "\033[1;31m");
+                fprintf(stderr, "\033[1;31m");
                 break;
             case __testlib_LightGreen:
-                std::fprintf(stderr, "\033[1;32m");
+                fprintf(stderr, "\033[1;32m");
                 break;
             default:
-                std::fprintf(stderr, "\033[0m");
+                fprintf(stderr, "\033[0m");
         }
     }
 #endif
 }
 
 /* Prints the result and the message to stderr and exits with the result's exit code. */
-TESTLIB_NORETURN static void __testlib_quit(TResult result, const std::string &message) {
+TESTLIB_NORETURN static void __testlib_quit(TResult result, const string &message) {
     if (TestlibFinalizeGuard::alive)
         testlibFinalizeGuard.quitCount++;
 
@@ -1546,16 +1547,16 @@ TESTLIB_NORETURN static void __testlib_quit(TResult result, const std::string &m
     }
 
     __testlib_textColor(color);
-    std::fprintf(stderr, "%s", errorName);
+    fprintf(stderr, "%s", errorName);
     __testlib_textColor(__testlib_LightGray);
-    std::fprintf(stderr, "%s\n", message.c_str());
+    fprintf(stderr, "%s\n", message.c_str());
 
     inf.close();
     __testlib_textColor(__testlib_LightGray);
-    std::exit(exitCode);
+    exit(exitCode);
 }
 
-TESTLIB_NORETURN void quit(TResult result, const std::string &msg) {
+TESTLIB_NORETURN void quit(TResult result, const string &msg) {
     __testlib_quit(result, trim(msg));
 }
 
@@ -1567,7 +1568,7 @@ TESTLIB_PRINTF(2, 3)
 TESTLIB_NORETURN void quitf(TResult result, const char *format, ...) {
     va_list ap;
     va_start(ap, format);
-    std::string message = __testlib_vformat(format, ap);
+    string message = __testlib_vformat(format, ap);
     va_end(ap);
     quit(result, message);
 }
@@ -1577,26 +1578,26 @@ inline void ensuref(bool cond, const char *format, ...) {
     if (!cond) {
         va_list ap;
         va_start(ap, format);
-        std::string message = __testlib_vformat(format, ap);
+        string message = __testlib_vformat(format, ap);
         va_end(ap);
         quit(_fail, message);
     }
 }
 
 TESTLIB_NORETURN void InStream::quit(TResult result, const char *msg) {
-    std::string message = trim(msg);
+    string message = trim(msg);
 
     // You can change maxMessageLength.
     // Example: 'inf.maxMessageLength = 1024 * 1024;'.
     if (message.length() > maxMessageLength) {
-        std::string warn = "message length exceeds " + std::to_string(maxMessageLength)
+        string warn = "message length exceeds " + to_string(maxMessageLength)
                            + ", the message is truncated: ";
         message = warn + message.substr(0, maxMessageLength - warn.length());
     }
 
     if (mode != _output && result != _fail) {
         if (mode == _input && testlibMode == _validator && lastLine != -1)
-            message += " (" + name + ", line " + std::to_string(lastLine) + ")";
+            message += " (" + name + ", line " + to_string(lastLine) + ")";
         else
             message += " (" + name + ")";
         result = _fail;
@@ -1608,7 +1609,7 @@ TESTLIB_NORETURN void InStream::quit(TResult result, const char *msg) {
 TESTLIB_NORETURN void InStream::quitf(TResult result, const char *msg, ...) {
     va_list ap;
     va_start(ap, msg);
-    std::string message = __testlib_vformat(msg, ap);
+    string message = __testlib_vformat(msg, ap);
     va_end(ap);
     InStream::quit(result, message.c_str());
 }
@@ -1672,11 +1673,11 @@ TestlibFinalizeGuard::~TestlibFinalizeGuard() {
         if (problem != NULL) {
             // the program is already exiting, so it must not call exit() again
             __testlib_textColor(__testlib_LightRed);
-            std::fprintf(stderr, "FAIL ");
+            fprintf(stderr, "FAIL ");
             __testlib_textColor(__testlib_LightGray);
-            std::fprintf(stderr, "%s\n", problem);
-            std::fflush(NULL);
-            std::_Exit(3);
+            fprintf(stderr, "%s\n", problem);
+            fflush(NULL);
+            _Exit(3);
         }
     }
 }

@@ -2,8 +2,8 @@
    properties:
     - zero - value of n
     - ... */
-#include "generate_test.h"
 #define WRITE_ONLY_COMMAND false // true - the input files keep only the commands of the tests
+#include "generate_test.h"
 #include "test_generator.h"
 using namespace std;
 int main (int argc, char** argv) {
