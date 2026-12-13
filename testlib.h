@@ -13,9 +13,10 @@
  * modified is included with the above copyright notice.
  *
  * MODIFIED: testlib 0.9.52 (https://github.com/MikeMirzayanov/testlib), reduced and put inside namespace
- * testgen_testlib. Kept: registerGen, shuffle, all of rnd (with patterns), registerValidation, inf.readInt,
- * readChar, readSpace, readEoln, readEof, ensuref, quit and quitf. The random values are the same as in the
- * original. A line ends with "\n" on every platform (the original expects "\r\n" on Windows).
+ * testgen_testlib. Kept: registerGen, shuffle, all of rnd (with patterns), registerValidation, all the reads
+ * of inf, ensuref, quit and quitf. The random values and the messages are the same as in the original.
+ * A line ends with "\n" on every platform (the original expects "\r\n" on Windows), and readLongs with
+ * unsigned bounds, which the original only declares, works.
  */
 #ifndef _TESTLIB_H_
 #define _TESTLIB_H_
@@ -33,14 +34,7 @@
 #include <iterator>
 #include <algorithm>
 #include <exception>
-#ifdef _WIN32
-#   ifndef NOMINMAX
-#       define NOMINMAX 1
-#   endif
-#   include <windows.h>
-#   include <io.h>
-#   include <fcntl.h>
-#endif
+#include <type_traits>
 
 #if defined(_MSC_VER)
 #   define TESTLIB_NORETURN __declspec(noreturn)
@@ -56,8 +50,15 @@
 namespace testgen_testlib {
 using namespace std;
 
-#ifndef _WIN32
-/* Only isatty instead of <unistd.h>, so its other names (link, read, close, ...) don't get into the programs. */
+/* Only the system functions testlib uses, declared as in the system headers, instead of including <unistd.h>
+   (or <windows.h>, <io.h> and <fcntl.h>), so their other names (link, read, close, ...) don't get into the programs. */
+#ifdef _WIN32
+extern "C" {
+__declspec(dllimport) int __cdecl _setmode(int, int);
+__declspec(dllimport) void *__stdcall GetStdHandle(unsigned long);
+__declspec(dllimport) int __stdcall SetConsoleTextAttribute(void *, unsigned short);
+}
+#else
 extern "C" int isatty(int) noexcept;
 #endif
 
@@ -136,18 +137,29 @@ static inline double __testlib_crop(double value, double a, double b) {
     return value;
 }
 
-/* Prints big round numbers as powers of ten in messages. */
-static string toHumanReadableString(long long n) {
+/* A number as text, as the original writes it: integers in full, floating-point numbers with 6 significant digits. */
+template<typename T>
+static string vtos(const T &value) {
+    if (!is_floating_point<T>::value)
+        return to_string(value);
+    char buffer[64];
+    snprintf(buffer, sizeof(buffer), "%g", double(value));
+    return buffer;
+}
+
+/* Prints big round numbers (signed or unsigned) as powers of ten in messages. */
+template<typename T>
+static string toHumanReadableString(const T &n) {
     if (n == 0)
         return "0";
     int trailingZeroCount = 0;
-    long long rest = n;
+    T rest = n;
     while (rest % 10 == 0)
         rest /= 10, trailingZeroCount++;
     if (trailingZeroCount >= 7) {
         if (rest == 1)
             return "10^" + to_string(trailingZeroCount);
-        else if (rest == -1)
+        else if (rest == T(-1))
             return "-10^" + to_string(trailingZeroCount);
         else
             return to_string(rest) + "*10^" + to_string(trailingZeroCount);
@@ -155,11 +167,32 @@ static string toHumanReadableString(long long n) {
     return to_string(n);
 }
 
+static bool __testlib_prelimIsNaN(double r) {
+    volatile double ra = r;
+    return ((ra != ra) == true) && ((ra == ra) == false) && ((1.0 > ra) == false) && ((1.0 < ra) == false);
+}
+
+static bool __testlib_isNaN(double r) {
+    static_assert(sizeof(double) == sizeof(long long), "testlib needs 64-bit doubles");
+    volatile double ra = r;
+    long long llr1, llr2;
+    memcpy((void *) &llr1, (void *) &ra, sizeof(double));
+    ra = -ra;
+    memcpy((void *) &llr2, (void *) &ra, sizeof(double));
+    long long llnan = 0xFFF8000000000000LL;
+    return __testlib_prelimIsNaN(r) || llnan == llr1 || llnan == llr2;
+}
+
+static bool __testlib_isInfinite(double r) {
+    volatile double ra = r;
+    return (ra > 1E300 || ra < -1E300);
+}
+
 /* Switches stdin/stdout/stderr to binary mode on Windows, so "\r" is never added or removed. */
 static void __testlib_set_binary(FILE *file) {
 #ifdef _WIN32
     if (NULL != file)
-        _setmode(_fileno(file), _O_BINARY);
+        _setmode(_fileno(file), 0x8000); // _O_BINARY
 #else
     (void) file;
 #endif
@@ -1212,7 +1245,7 @@ public:
  */
 struct InStream {
     InStream()
-            : reader(NULL), lastLine(-1), name(""), mode(_input), strict(false),
+            : reader(NULL), lastLine(-1), name(""), mode(_input), strict(false), readManyIteration(NO_INDEX),
               maxTokenLength(32 * 1024 * 1024), maxMessageLength(32000) {
     }
 
@@ -1228,6 +1261,9 @@ struct InStream {
     bool strict;
 
     string _tmpReadToken;
+    /* The index of the value in messages, inside the functions that read many values. */
+    int readManyIteration;
+    const static int NO_INDEX = INT_MAX;
     size_t maxTokenLength;
     size_t maxMessageLength;
 
@@ -1343,6 +1379,25 @@ struct InStream {
         }
     }
 
+    /* Skips spaces and tabs and calls "eoln()". */
+    bool seekEoln() {
+        if (!strict && NULL == reader)
+            return true;
+
+        int cur;
+        do {
+            cur = reader->nextChar();
+        } while (cur == SPACE || cur == TAB);
+
+        reader->unreadChar(cur);
+        return eoln();
+    }
+
+    /* Moves the pointer to the beginning of the next line. */
+    void nextLine() {
+        readLine();
+    }
+
     /* Reads new token. Ignores white-spaces into the non-strict mode (validators are strict). */
     void readWordTo(string &result) {
         if (!strict)
@@ -1375,6 +1430,120 @@ struct InStream {
 
         if (result.length() == 0)
             quit(_unexpected_eof, "Unexpected end of file or white-space - token expected");
+    }
+
+    /* Reads size values with readOne, separated by single spaces when space is true (validators are strict);
+       the values are numbered from indexBase in the messages (the original does this with a macro). */
+    template<typename T, typename F>
+    vector<T> readMany(const char *functionName, int size, int indexBase, bool space, F readOne) {
+        if (size < 0)
+            quit(_fail, (string(functionName) + ": size should be non-negative.").c_str());
+        if (size > 100000000)
+            quit(_fail, (string(functionName) + ": size should be at most 100000000.").c_str());
+
+        vector<T> result(size);
+        readManyIteration = indexBase;
+
+        for (int i = 0; i < size; i++) {
+            result[i] = readOne();
+            readManyIteration++;
+            if (strict && space && i + 1 < size)
+                readSpace();
+        }
+
+        readManyIteration = NO_INDEX;
+        return result;
+    }
+
+    /* As "readWordTo()" but ensures that the token matches the pattern. */
+    void readWordTo(string &result, const pattern &p, const string &variableName = "") {
+        readWordTo(result);
+        if (!p.matches(result)) {
+            if (readManyIteration == NO_INDEX) {
+                if (variableName.empty())
+                    quit(_wa, ("Token \"" + __testlib_part(result) + "\" doesn't correspond to pattern \"" + p.src() +
+                               "\"").c_str());
+                else
+                    quit(_wa, ("Token parameter [name=" + variableName + "] equals to \"" + __testlib_part(result) +
+                               "\", doesn't correspond to pattern \"" + p.src() + "\"").c_str());
+            } else {
+                if (variableName.empty())
+                    quit(_wa, ("Token element [index=" + to_string(readManyIteration) + "] equals to \"" +
+                               __testlib_part(result) + "\" doesn't correspond to pattern \"" + p.src() + "\"").c_str());
+                else
+                    quit(_wa, ("Token element " + variableName + "[" + to_string(readManyIteration) + "] equals to \"" +
+                               __testlib_part(result) + "\", doesn't correspond to pattern \"" + p.src() + "\"").c_str());
+            }
+        }
+    }
+
+    void readWordTo(string &result, const string &ptrn, const string &variableName = "") {
+        readWordTo(result, pattern(ptrn), variableName);
+    }
+
+    /* A token is the same as a word. */
+    void readTokenTo(string &result) {
+        readWordTo(result);
+    }
+
+    void readTokenTo(string &result, const pattern &p, const string &variableName = "") {
+        readWordTo(result, p, variableName);
+    }
+
+    void readTokenTo(string &result, const string &ptrn, const string &variableName = "") {
+        readWordTo(result, ptrn, variableName);
+    }
+
+    /* Reads new token (the characters up to a white-space or EOF). */
+    string readWord() {
+        readWordTo(_tmpReadToken);
+        return _tmpReadToken;
+    }
+
+    string readWord(const pattern &p, const string &variableName = "") {
+        readWordTo(_tmpReadToken, p, variableName);
+        return _tmpReadToken;
+    }
+
+    string readWord(const string &ptrn, const string &variableName = "") {
+        return readWord(pattern(ptrn), variableName);
+    }
+
+    string readToken() {
+        return readWord();
+    }
+
+    string readToken(const pattern &p, const string &variableName = "") {
+        return readWord(p, variableName);
+    }
+
+    string readToken(const string &ptrn, const string &variableName = "") {
+        return readWord(ptrn, variableName);
+    }
+
+    /* Reads size tokens separated by single spaces. */
+    vector<string> readWords(int size, int indexBase = 1) {
+        return readMany<string>("readWords", size, indexBase, true, [&] { return readWord(); });
+    }
+
+    vector<string> readWords(int size, const pattern &p, const string &variablesName = "", int indexBase = 1) {
+        return readMany<string>("readWords", size, indexBase, true, [&] { return readWord(p, variablesName); });
+    }
+
+    vector<string> readWords(int size, const string &ptrn, const string &variablesName = "", int indexBase = 1) {
+        return readWords(size, pattern(ptrn), variablesName, indexBase);
+    }
+
+    vector<string> readTokens(int size, int indexBase = 1) {
+        return readMany<string>("readTokens", size, indexBase, true, [&] { return readToken(); });
+    }
+
+    vector<string> readTokens(int size, const pattern &p, const string &variablesName = "", int indexBase = 1) {
+        return readMany<string>("readTokens", size, indexBase, true, [&] { return readToken(p, variablesName); });
+    }
+
+    vector<string> readTokens(int size, const string &ptrn, const string &variablesName = "", int indexBase = 1) {
+        return readTokens(size, pattern(ptrn), variablesName, indexBase);
     }
 
     long long stringToLongLong(const char *buffer) {
@@ -1418,8 +1587,187 @@ struct InStream {
         return stringToLongLong(buffer.c_str());
     }
 
+    unsigned long long stringToUnsignedLongLong(const char *buffer) {
+        size_t length = strlen(buffer);
+
+        if (length == 0 || length > 20)
+            quit(_pe, ("Expected unsigned integer, but \"" + __testlib_part(buffer) + "\" found").c_str());
+        if (length > 1 && buffer[0] == '0')
+            quit(_pe, ("Expected unsigned integer, but \"" + __testlib_part(buffer) + "\" found").c_str());
+
+        for (int i = 0; i < int(length); i++) {
+            if (buffer[i] < '0' || buffer[i] > '9')
+                quit(_pe, ("Expected unsigned integer, but \"" + __testlib_part(buffer) + "\" found").c_str());
+        }
+
+        unsigned long long result = 0;
+        try {
+            result = stoull(buffer);
+        } catch (const exception&) {
+            quit(_pe, ("Expected unsigned integer, but \"" + __testlib_part(buffer) + "\" found").c_str());
+        } catch (...) {
+            quit(_pe, ("Expected unsigned integer, but \"" + __testlib_part(buffer) + "\" found").c_str());
+        }
+
+        return result;
+    }
+
+    unsigned long long stringToUnsignedLongLong(const string &buffer) {
+        for (size_t i = 0; i < buffer.length(); i++)
+            if (buffer[i] == '\0')
+                quit(_pe, ("Expected unsigned integer, but \"" + __testlib_part(buffer) + "\" found (it contains \\0)").c_str());
+        return stringToUnsignedLongLong(buffer.c_str());
+    }
+
+    double stringToDouble(const char *buffer) {
+        double result = 0;
+
+        size_t length = strlen(buffer);
+
+        int minusCount = 0;
+        int plusCount = 0;
+        int decimalPointCount = 0;
+        int digitCount = 0;
+        int eCount = 0;
+
+        for (size_t i = 0; i < length; i++) {
+            if (('0' <= buffer[i] && buffer[i] <= '9') || buffer[i] == '.'
+                || buffer[i] == 'e' || buffer[i] == 'E'
+                || buffer[i] == '-' || buffer[i] == '+') {
+                if ('0' <= buffer[i] && buffer[i] <= '9')
+                    digitCount++;
+                if (buffer[i] == 'e' || buffer[i] == 'E')
+                    eCount++;
+                if (buffer[i] == '-')
+                    minusCount++;
+                if (buffer[i] == '+')
+                    plusCount++;
+                if (buffer[i] == '.')
+                    decimalPointCount++;
+            } else
+                quit(_pe, ("Expected double, but \"" + __testlib_part(buffer) + "\" found").c_str());
+        }
+
+        // If for sure is not a number in standard notation or in e-notation.
+        if (digitCount == 0 || minusCount > 2 || plusCount > 2 || decimalPointCount > 1 || eCount > 1)
+            quit(_pe, ("Expected double, but \"" + __testlib_part(buffer) + "\" found").c_str());
+
+        string suffix(length + 1, '\0');
+        int scanned = sscanf(buffer, "%lf%s", &result, &suffix[0]);
+        bool empty = suffix[0] == '\0';
+
+        if (scanned == 1 || (scanned == 2 && empty)) {
+            if (__testlib_isNaN(result))
+                quit(_pe, ("Expected double, but \"" + __testlib_part(buffer) + "\" found").c_str());
+            return result;
+        } else
+            quit(_pe, ("Expected double, but \"" + __testlib_part(buffer) + "\" found").c_str());
+    }
+
+    double stringToDouble(const string &buffer) {
+        for (size_t i = 0; i < buffer.length(); i++)
+            if (buffer[i] == '\0')
+                quit(_pe, ("Expected double, but \"" + __testlib_part(buffer) + "\" found (it contains \\0)").c_str());
+        return stringToDouble(buffer.c_str());
+    }
+
+    /* A double without exponent, with an optional minus, no leading zeros and the given count of digits after the point. */
+    double stringToStrictDouble(const char *buffer, int minAfterPointDigitCount, int maxAfterPointDigitCount) {
+        if (minAfterPointDigitCount < 0)
+            quit(_fail, "stringToStrictDouble: minAfterPointDigitCount should be non-negative.");
+
+        if (minAfterPointDigitCount > maxAfterPointDigitCount)
+            quit(_fail, "stringToStrictDouble: minAfterPointDigitCount should be less or equal to maxAfterPointDigitCount.");
+
+        double result = 0;
+
+        size_t length = strlen(buffer);
+
+        if (length == 0 || length > 1000)
+            quit(_pe, ("Expected strict double, but \"" + __testlib_part(buffer) + "\" found").c_str());
+
+        if (buffer[0] != '-' && (buffer[0] < '0' || buffer[0] > '9'))
+            quit(_pe, ("Expected strict double, but \"" + __testlib_part(buffer) + "\" found").c_str());
+
+        int pointPos = -1;
+        for (size_t i = 1; i + 1 < length; i++) {
+            if (buffer[i] == '.') {
+                if (pointPos > -1)
+                    quit(_pe, ("Expected strict double, but \"" + __testlib_part(buffer) + "\" found").c_str());
+                pointPos = int(i);
+            }
+            if (buffer[i] != '.' && (buffer[i] < '0' || buffer[i] > '9'))
+                quit(_pe, ("Expected strict double, but \"" + __testlib_part(buffer) + "\" found").c_str());
+        }
+
+        if (buffer[length - 1] < '0' || buffer[length - 1] > '9')
+            quit(_pe, ("Expected strict double, but \"" + __testlib_part(buffer) + "\" found").c_str());
+
+        int afterDigitsCount = (pointPos == -1 ? 0 : int(length) - pointPos - 1);
+        if (afterDigitsCount < minAfterPointDigitCount || afterDigitsCount > maxAfterPointDigitCount)
+            quit(_pe, ("Expected strict double with number of digits after point in range ["
+                       + to_string(minAfterPointDigitCount)
+                       + ","
+                       + to_string(maxAfterPointDigitCount)
+                       + "], but \"" + __testlib_part(buffer) + "\" found").c_str());
+
+        int firstDigitPos = -1;
+        for (size_t i = 0; i < length; i++)
+            if (buffer[i] >= '0' && buffer[i] <= '9') {
+                firstDigitPos = int(i);
+                break;
+            }
+
+        if (firstDigitPos > 1 || firstDigitPos == -1)
+            quit(_pe, ("Expected strict double, but \"" + __testlib_part(buffer) + "\" found").c_str());
+
+        if (buffer[firstDigitPos] == '0' && firstDigitPos + 1 < int(length)
+            && buffer[firstDigitPos + 1] >= '0' && buffer[firstDigitPos + 1] <= '9')
+            quit(_pe, ("Expected strict double, but \"" + __testlib_part(buffer) + "\" found").c_str());
+
+        string suffix(length + 1, '\0');
+        int scanned = sscanf(buffer, "%lf%s", &result, &suffix[0]);
+        bool empty = suffix[0] == '\0';
+
+        if (scanned == 1 || (scanned == 2 && empty)) {
+            if (__testlib_isNaN(result) || __testlib_isInfinite(result))
+                quit(_pe, ("Expected double, but \"" + __testlib_part(buffer) + "\" found").c_str());
+            if (buffer[0] == '-' && result >= 0)
+                quit(_pe, ("Redundant minus in \"" + __testlib_part(buffer) + "\" found").c_str());
+            return result;
+        } else
+            quit(_pe, ("Expected double, but \"" + __testlib_part(buffer) + "\" found").c_str());
+    }
+
+    double stringToStrictDouble(const string &buffer, int minAfterPointDigitCount, int maxAfterPointDigitCount) {
+        for (size_t i = 0; i < buffer.length(); i++)
+            if (buffer[i] == '\0')
+                quit(_pe, ("Expected double, but \"" + __testlib_part(buffer) + "\" found (it contains \\0)").c_str());
+        return stringToStrictDouble(buffer.c_str(), minAfterPointDigitCount, maxAfterPointDigitCount);
+    }
+
+    /* Fails for a value out of its range; inside the functions that read many values, the message has its index. */
+    TESTLIB_NORETURN void quitRange(const string &kind, const string &value, const string &range,
+                                    const string &variableName) {
+        string message;
+        if (readManyIteration == NO_INDEX) {
+            if (variableName.empty())
+                message = kind + " " + value + " violates the range " + range;
+            else
+                message = kind + " parameter [name=" + variableName + "] equals to " + value + ", violates the range " + range;
+        } else {
+            if (variableName.empty())
+                message = kind + " element [index=" + to_string(readManyIteration) + "] equals to " + value +
+                          ", violates the range " + range;
+            else
+                message = kind + " element " + variableName + "[" + to_string(readManyIteration) + "] equals to " + value +
+                          ", violates the range " + range;
+        }
+        quit(_wa, message.c_str());
+    }
+
     /* Reads new int. Ignores white-spaces into the non-strict mode (validators are strict). */
-    int readInt() {
+    int readInteger() {
         if (!strict && seekEof())
             quit(_unexpected_eof, "Unexpected end of file - int32 expected");
 
@@ -1432,20 +1780,296 @@ struct InStream {
         return int(value);
     }
 
+    int readInt() {
+        return readInteger();
+    }
+
+    /* Reads new long long. */
+    long long readLong() {
+        if (!strict && seekEof())
+            quit(_unexpected_eof, "Unexpected end of file - int64 expected");
+
+        readWordTo(_tmpReadToken);
+
+        return stringToLongLong(_tmpReadToken);
+    }
+
+    /* Reads new unsigned long long. */
+    unsigned long long readUnsignedLong() {
+        if (!strict && seekEof())
+            quit(_unexpected_eof, "Unexpected end of file - int64 expected");
+
+        readWordTo(_tmpReadToken);
+
+        return stringToUnsignedLongLong(_tmpReadToken);
+    }
+
     /* As "readInt()" but ensures that the value is in the range [minv, maxv]. */
     int readInt(int minv, int maxv, const string &variableName = "") {
         int result = readInt();
+        if (result < minv || result > maxv)
+            quitRange("Integer", to_string(result),
+                      "[" + toHumanReadableString(minv) + ", " + toHumanReadableString(maxv) + "]", variableName);
+        return result;
+    }
 
-        if (result < minv || result > maxv) {
-            if (variableName.empty())
-                quit(_wa, ("Integer " + to_string(result) + " violates the range [" + toHumanReadableString(minv) + ", " +
-                           toHumanReadableString(maxv) + "]").c_str());
-            else
-                quit(_wa, ("Integer parameter [name=" + string(variableName) + "] equals to " + to_string(result) +
-                           ", violates the range [" + toHumanReadableString(minv) + ", " + toHumanReadableString(maxv) + "]").c_str());
+    int readInteger(int minv, int maxv, const string &variableName = "") {
+        return readInt(minv, maxv, variableName);
+    }
+
+    long long readLong(long long minv, long long maxv, const string &variableName = "") {
+        long long result = readLong();
+        if (result < minv || result > maxv)
+            quitRange("Integer", to_string(result),
+                      "[" + toHumanReadableString(minv) + ", " + toHumanReadableString(maxv) + "]", variableName);
+        return result;
+    }
+
+    unsigned long long readUnsignedLong(unsigned long long minv, unsigned long long maxv, const string &variableName = "") {
+        unsigned long long result = readUnsignedLong();
+        if (result < minv || result > maxv)
+            quitRange("Unsigned integer", to_string(result),
+                      "[" + toHumanReadableString(minv) + ", " + toHumanReadableString(maxv) + "]", variableName);
+        return result;
+    }
+
+    unsigned long long readLong(unsigned long long minv, unsigned long long maxv, const string &variableName = "") {
+        return readUnsignedLong(minv, maxv, variableName);
+    }
+
+    /* Reads size integers separated by single spaces. */
+    vector<int> readInts(int size, int minv, int maxv, const string &variablesName = "", int indexBase = 1) {
+        return readMany<int>("readInts", size, indexBase, true, [&] { return readInt(minv, maxv, variablesName); });
+    }
+
+    vector<int> readInts(int size, int indexBase = 1) {
+        return readMany<int>("readInts", size, indexBase, true, [&] { return readInt(); });
+    }
+
+    vector<int> readIntegers(int size, int minv, int maxv, const string &variablesName = "", int indexBase = 1) {
+        return readMany<int>("readIntegers", size, indexBase, true, [&] { return readInt(minv, maxv, variablesName); });
+    }
+
+    vector<int> readIntegers(int size, int indexBase = 1) {
+        return readMany<int>("readIntegers", size, indexBase, true, [&] { return readInt(); });
+    }
+
+    vector<long long> readLongs(int size, long long minv, long long maxv, const string &variablesName = "", int indexBase = 1) {
+        return readMany<long long>("readLongs", size, indexBase, true, [&] { return readLong(minv, maxv, variablesName); });
+    }
+
+    vector<long long> readLongs(int size, int indexBase = 1) {
+        return readMany<long long>("readLongs", size, indexBase, true, [&] { return readLong(); });
+    }
+
+    /* Only declared in the original. */
+    vector<unsigned long long> readLongs(int size, unsigned long long minv, unsigned long long maxv,
+                                         const string &variablesName = "", int indexBase = 1) {
+        return readMany<unsigned long long>("readLongs", size, indexBase, true,
+                                            [&] { return readLong(minv, maxv, variablesName); });
+    }
+
+    vector<unsigned long long> readUnsignedLongs(int size, unsigned long long minv, unsigned long long maxv,
+                                                 const string &variablesName = "", int indexBase = 1) {
+        return readMany<unsigned long long>("readUnsignedLongs", size, indexBase, true,
+                                            [&] { return readUnsignedLong(minv, maxv, variablesName); });
+    }
+
+    vector<unsigned long long> readUnsignedLongs(int size, int indexBase = 1) {
+        return readMany<unsigned long long>("readUnsignedLongs", size, indexBase, true, [&] { return readUnsignedLong(); });
+    }
+
+    /* Reads new double (exponents like 1e-5 are allowed). */
+    double readReal() {
+        if (!strict && seekEof())
+            quit(_unexpected_eof, "Unexpected end of file - double expected");
+
+        return stringToDouble(readWord());
+    }
+
+    double readDouble() {
+        return readReal();
+    }
+
+    double readReal(double minv, double maxv, const string &variableName = "") {
+        double result = readReal();
+        if (result < minv || result > maxv)
+            quitRange("Double", vtos(result), "[" + vtos(minv) + ", " + vtos(maxv) + "]", variableName);
+        return result;
+    }
+
+    double readDouble(double minv, double maxv, const string &variableName = "") {
+        return readReal(minv, maxv, variableName);
+    }
+
+    vector<double> readReals(int size, double minv, double maxv, const string &variablesName = "", int indexBase = 1) {
+        return readMany<double>("readReals", size, indexBase, true, [&] { return readReal(minv, maxv, variablesName); });
+    }
+
+    vector<double> readReals(int size, int indexBase = 1) {
+        return readMany<double>("readReals", size, indexBase, true, [&] { return readReal(); });
+    }
+
+    vector<double> readDoubles(int size, double minv, double maxv, const string &variablesName = "", int indexBase = 1) {
+        return readMany<double>("readDoubles", size, indexBase, true, [&] { return readDouble(minv, maxv, variablesName); });
+    }
+
+    vector<double> readDoubles(int size, int indexBase = 1) {
+        return readMany<double>("readDoubles", size, indexBase, true, [&] { return readDouble(); });
+    }
+
+    /* As "readReal()" but in the strict form (see "stringToStrictDouble()"). */
+    double readStrictReal(double minv, double maxv, int minAfterPointDigitCount, int maxAfterPointDigitCount,
+                          const string &variableName = "") {
+        if (!strict && seekEof())
+            quit(_unexpected_eof, "Unexpected end of file - strict double expected");
+
+        double result = stringToStrictDouble(readWord(), minAfterPointDigitCount, maxAfterPointDigitCount);
+        if (result < minv || result > maxv)
+            quitRange("Strict double", vtos(result), "[" + vtos(minv) + ", " + vtos(maxv) + "]", variableName);
+        return result;
+    }
+
+    double readStrictDouble(double minv, double maxv, int minAfterPointDigitCount, int maxAfterPointDigitCount,
+                            const string &variableName = "") {
+        return readStrictReal(minv, maxv, minAfterPointDigitCount, maxAfterPointDigitCount, variableName);
+    }
+
+    vector<double> readStrictReals(int size, double minv, double maxv, int minAfterPointDigitCount,
+                                   int maxAfterPointDigitCount, const string &variablesName = "", int indexBase = 1) {
+        return readMany<double>("readStrictReals", size, indexBase, true, [&] {
+            return readStrictReal(minv, maxv, minAfterPointDigitCount, maxAfterPointDigitCount, variablesName);
+        });
+    }
+
+    vector<double> readStrictDoubles(int size, double minv, double maxv, int minAfterPointDigitCount,
+                                     int maxAfterPointDigitCount, const string &variablesName = "", int indexBase = 1) {
+        return readMany<double>("readStrictDoubles", size, indexBase, true, [&] {
+            return readStrictDouble(minv, maxv, minAfterPointDigitCount, maxAfterPointDigitCount, variablesName);
+        });
+    }
+
+    /* Reads the rest of the line and the "\n" after it, which isn't added to the result. */
+    void readStringTo(string &result) {
+        if (NULL == reader)
+            quit(_pe, "Expected line");
+
+        result.clear();
+
+        for (;;) {
+            int cur = reader->curChar();
+
+            if (cur == LF || cur == EOFC)
+                break;
+
+            if (cur == CR) {
+                cur = reader->nextChar();
+                if (reader->curChar() == LF) {
+                    reader->unreadChar(cur);
+                    break;
+                }
+                continue;
+            }
+
+            lastLine = reader->getLine();
+            result += char(reader->nextChar());
         }
 
-        return result;
+        if (strict)
+            readEoln();
+        else
+            eoln();
+    }
+
+    /* As "readStringTo()" but ensures that the line matches the pattern. */
+    void readStringTo(string &result, const pattern &p, const string &variableName = "") {
+        readStringTo(result);
+        if (!p.matches(result)) {
+            if (readManyIteration == NO_INDEX) {
+                if (variableName.empty())
+                    quit(_wa, ("Line \"" + __testlib_part(result) + "\" doesn't correspond to pattern \"" + p.src() +
+                               "\"").c_str());
+                else
+                    quit(_wa, ("Line [name=" + variableName + "] equals to \"" + __testlib_part(result) +
+                               "\", doesn't correspond to pattern \"" + p.src() + "\"").c_str());
+            } else {
+                if (variableName.empty())
+                    quit(_wa, ("Line element [index=" + to_string(readManyIteration) + "] equals to \"" +
+                               __testlib_part(result) + "\" doesn't correspond to pattern \"" + p.src() + "\"").c_str());
+                else
+                    quit(_wa, ("Line element " + variableName + "[" + to_string(readManyIteration) + "] equals to \"" +
+                               __testlib_part(result) + "\", doesn't correspond to pattern \"" + p.src() + "\"").c_str());
+            }
+        }
+    }
+
+    void readStringTo(string &result, const string &ptrn, const string &variableName = "") {
+        readStringTo(result, pattern(ptrn), variableName);
+    }
+
+    string readString() {
+        readStringTo(_tmpReadToken);
+        return _tmpReadToken;
+    }
+
+    string readString(const pattern &p, const string &variableName = "") {
+        readStringTo(_tmpReadToken, p, variableName);
+        return _tmpReadToken;
+    }
+
+    string readString(const string &ptrn, const string &variableName = "") {
+        readStringTo(_tmpReadToken, ptrn, variableName);
+        return _tmpReadToken;
+    }
+
+    /* Reads size lines. */
+    vector<string> readStrings(int size, int indexBase = 1) {
+        return readMany<string>("readStrings", size, indexBase, false, [&] { return readString(); });
+    }
+
+    vector<string> readStrings(int size, const pattern &p, const string &variablesName = "", int indexBase = 1) {
+        return readMany<string>("readStrings", size, indexBase, false, [&] { return readString(p, variablesName); });
+    }
+
+    vector<string> readStrings(int size, const string &ptrn, const string &variablesName = "", int indexBase = 1) {
+        return readStrings(size, pattern(ptrn), variablesName, indexBase);
+    }
+
+    /* A line is the same as a string. */
+    void readLineTo(string &result) {
+        readStringTo(result);
+    }
+
+    void readLineTo(string &result, const pattern &p, const string &variableName = "") {
+        readStringTo(result, p, variableName);
+    }
+
+    void readLineTo(string &result, const string &ptrn, const string &variableName = "") {
+        readStringTo(result, ptrn, variableName);
+    }
+
+    string readLine() {
+        return readString();
+    }
+
+    string readLine(const pattern &p, const string &variableName = "") {
+        return readString(p, variableName);
+    }
+
+    string readLine(const string &ptrn, const string &variableName = "") {
+        return readString(ptrn, variableName);
+    }
+
+    vector<string> readLines(int size, int indexBase = 1) {
+        return readMany<string>("readLines", size, indexBase, false, [&] { return readString(); });
+    }
+
+    vector<string> readLines(int size, const pattern &p, const string &variablesName = "", int indexBase = 1) {
+        return readMany<string>("readLines", size, indexBase, false, [&] { return readString(p, variablesName); });
+    }
+
+    vector<string> readLines(int size, const string &ptrn, const string &variablesName = "", int indexBase = 1) {
+        return readLines(size, pattern(ptrn), variablesName, indexBase);
     }
 
     /* Reads "\n" (on every platform). */
@@ -1501,8 +2125,7 @@ static const int __testlib_LightGreen = 0x0a;
 
 static void __testlib_textColor(int color) {
 #ifdef _WIN32
-    HANDLE handle = GetStdHandle(STD_OUTPUT_HANDLE);
-    SetConsoleTextAttribute(handle, (WORD) color);
+    SetConsoleTextAttribute(GetStdHandle((unsigned long) -11), (unsigned short) color); // STD_OUTPUT_HANDLE
 #else
     if (isatty(2)) {
         switch (color) {

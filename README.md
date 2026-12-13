@@ -123,4 +123,4 @@ test_manager [-y] order <tests...>                  puts the tests in the given 
 
 ## testlib
 
-`testlib.h` is [testlib](https://github.com/MikeMirzayanov/testlib) 0.9.52 by Mike Mirzayanov, reduced and put inside `namespace testgen_testlib`. It keeps `registerGen`, `shuffle`, all of `rnd`, `registerValidation`, `inf.readInt`, `readChar`, `readSpace`, `readEoln`, `readEof`, `ensuref`, `quit` and `quitf`, with the same random values as the original. A line ends with `\n` on every platform. On Linux it includes only standard headers, so it doesn't add names like `link` or `read` to a contestant's program. Copy anything else you need from the original into the namespace.
+`testlib.h` is [testlib](https://github.com/MikeMirzayanov/testlib) 0.9.52 by Mike Mirzayanov, reduced to what generators and validators use and put inside `namespace testgen_testlib`. It gives the same random values and messages as the original, a line ends with `\n` on every platform, and it adds no system names to a contestant's program. Copy anything else you need from the original into the namespace.
