@@ -161,9 +161,6 @@ bool tg_move_files (const vector <pair <string, string>>& moves, vector <pair <s
             }
         }
     }
-    for (auto& m : todo) {
-        cout << "Renamed " << m.first << " to " << m.second << "\n";
-    }
     return true;
 }
 

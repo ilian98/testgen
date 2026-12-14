@@ -40,7 +40,7 @@ test_generator [-y] [-auto-seeds[:N] [-next] | -manual-seeds] <test name> <param
 test_generator ..\tests\task.05.in 1000 0 1000000 0
 ```
 
-The generator writes the test, records its command in `tests_properties.txt`, writes the `.sol` with the reference solution and runs the validator. Nothing changes until the test is generated, and a failed step is undone.
+The generator writes the test, records its command in `tests_properties.txt`, writes the `.sol` with the reference solution and runs the validator. Nothing changes until the test is generated, and a failed step is undone. A solution's output always has `\n` line ends (on Windows its `\r\n` become `\n`), so the `.sol` files are the same on every platform.
 
 `tests_properties.txt` has the command of test *k* on line *k*+1, then an empty line and the tests without a number (a test is numbered when it is named like `task.05.in`):
 

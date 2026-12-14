@@ -181,25 +181,57 @@ inline run_result run_program (const string& exe, const vector <string>& args, c
 #endif
     return res;
 }
+// on Windows a program's "\n" becomes "\r\n" in its output file; this turns it back, so the outputs are the same as on Linux
+inline bool unix_line_ends (const string& file) {
+#ifdef _WIN32
+    FILE* f=fopen(file.c_str(),"rb");
+    if (f==NULL) return false;
+    string text;
+    char buf[65536];
+    size_t got;
+    while ((got=fread(buf,1,sizeof(buf),f))>0) {
+        text.append(buf,got);
+    }
+    fclose(f);
+    size_t len=0;
+    for (size_t i=0; i<text.size(); i++) {
+        if ((text[i]!='\r')||(i+1==text.size())||(text[i+1]!='\n')) text[len++]=text[i];
+    }
+    if (len==text.size()) return true;
+    f=fopen(file.c_str(),"wb");
+    if (f==NULL) return false;
+    bool ok=(fwrite(text.data(),1,len,f)==len);
+    return (fclose(f)==0)&&(ok==true);
+#else
+    (void)file;
+    return true;
+#endif
+}
 // runs the solution with the argument times.txt; with a prefix the command goes through the shell
 inline run_result run_solution (const string& solution, const string& in, const string& out, const string& prefix="") {
     string exe=solution_path(solution);
-    if (prefix.empty()==true) return run_program(exe,{"times.txt"},in,out);
     run_result res={false, false, "", -1, 0};
-    auto beg=chrono::steady_clock::now();
-    string line=prefix+"\""+exe+"\" times.txt <\""+in+"\" >\""+out+"\"";
-    int code=system(line.c_str());
-    res.wall=chrono::duration <double>(chrono::steady_clock::now()-beg).count();
-    if (code==-1) {
-        res.status="could not start the shell";
-        return res;
-    }
+    if (prefix.empty()==true) res=run_program(exe,{"times.txt"},in,out);
+    else {
+        auto beg=chrono::steady_clock::now();
+        string line=prefix+"\""+exe+"\" times.txt <\""+in+"\" >\""+out+"\"";
+        int code=system(line.c_str());
+        res.wall=chrono::duration <double>(chrono::steady_clock::now()-beg).count();
+        if (code==-1) {
+            res.status="could not start the shell";
+            return res;
+        }
 #ifndef _WIN32
-    if (WIFEXITED(code)) code=WEXITSTATUS(code);
+        if (WIFEXITED(code)) code=WEXITSTATUS(code);
 #endif
-    res.started=true;
-    res.ok=(code==0);
-    res.status="exit code "+to_string(code);
+        res.started=true;
+        res.ok=(code==0);
+        res.status="exit code "+to_string(code);
+    }
+    if ((res.ok==true)&&(unix_line_ends(out)==false)) {
+        res.ok=false;
+        res.status="could not rewrite "+out+" with \\n line ends";
+    }
     return res;
 }
 #endif

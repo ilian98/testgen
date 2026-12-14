@@ -40,7 +40,6 @@ struct tg_plan_t {
     int mode=0;                             // 0 - one seed, 1 - -auto-seeds, 2 - -manual-seeds
     int max_tries=1000;
     bool fixed_try=false;                   // try:T given without a seed option
-    int fixed_value=0;                      // its T
     bool sampled=false;                     // another_seed was called
     int first_attempt=0;                    // the first tried seed
     int attempt=0;                          // the current seed (0 - without try:T)
@@ -50,7 +49,7 @@ tg_plan_t tg_plan;
 vector <string> tg_seed_words;
 vector <char*> tg_seed_ptrs;
 
-// the T of the last used seed (0 - without try:T), for -next
+// the T of the last seed tried by -auto-seeds (0 - without try:T), for -next
 int tg_read_last_seed () {
     ifstream fin("last_seed.txt");
     int t=0;
@@ -208,7 +207,6 @@ bool check_tests (int& argc, char**& argv, string& test_name, int& seed_argc, ch
     if (start_try>0) {
         if (tg_plan.mode==0) {
             tg_plan.fixed_try=true;
-            tg_plan.fixed_value=start_try;
             record.push_back("try:"+to_string(start_try));
         }
         else {
@@ -406,7 +404,7 @@ bool save_test (const string& test) {
     string sol=change_extension(name,"sol");
     if ((tg_file_exists(sol)==true)&&(remove(sol.c_str())==0)) cout << "Removed the outdated " << sol << "\n";
     if (tg_plan.props.write()==false) cout << "Warning: the test was saved, but tests_properties.txt wasn't updated!\n";
-    tg_write_last_seed(tg_plan.fixed_try==true?tg_plan.fixed_value:tg_plan.attempt);
+    if (tg_plan.mode==1) tg_write_last_seed(tg_plan.attempt);
     if (WRITE_ONLY_COMMAND==true) {
         ofstream full("in.txt",ios::binary|ios::trunc);
         full << test;
